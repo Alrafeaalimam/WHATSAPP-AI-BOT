@@ -1,5 +1,7 @@
 const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, downloadContentFromMessage } = require('@whiskeysockets/baileys');
-const qrcode = require('qrcode-terminal');
+const qrcodeTerminal = require('qrcode-terminal');
+const QRCode = require('qrcode');
+const express = require('express');
 const pino = require('pino');
 const axios = require('axios');
 const fs = require('fs');
@@ -14,6 +16,7 @@ const GROQ_API_KEY = process.env.GROQ_API_KEY || 'gsk_qg9imsd20xObt3ONJ4reWGdyb3
 const BOT_NAME = process.env.BOT_NAME || 'الزول البلقاني';
 const MAX_HISTORY = 10;
 const PRIVACY_MODE = true;
+const PORT = process.env.PORT || 3000;
 
 // ============================================================
 // 📁 مجلد مؤقت للصوتيات
@@ -23,6 +26,60 @@ const TEMP_DIR = './temp_audio';
 if (!fs.existsSync(TEMP_DIR)) {
     fs.mkdirSync(TEMP_DIR);
 }
+
+// ============================================================
+// 🌐 حالة الاتصال والـ QR (لعرضها على الويب)
+// ============================================================
+
+let currentQR = null;
+let connectionStatus = 'starting'; // starting | qr_ready | connected | disconnected
+
+const app = express();
+
+app.get('/', (req, res) => {
+    res.send(`
+        <html dir="rtl">
+        <head><meta charset="UTF-8"><title>${BOT_NAME}</title></head>
+        <body style="font-family:sans-serif;text-align:center;padding:40px;background:#111;color:#eee;">
+            <h1>🤖 ${BOT_NAME}</h1>
+            <p>الحالة: <b>${connectionStatus}</b></p>
+            ${connectionStatus === 'qr_ready' ? '<p><a href="/qr" style="color:#4af;">اضغط هنا لمسح QR</a></p>' : ''}
+            ${connectionStatus === 'connected' ? '<p>✅ البوت متصل ويعمل</p>' : ''}
+        </body>
+        </html>
+    `);
+});
+
+app.get('/qr', async (req, res) => {
+    if (connectionStatus === 'connected') {
+        return res.send('<h2 style="font-family:sans-serif;text-align:center;margin-top:50px;">✅ البوت متصل بالفعل، مفيش حاجة تمسحها</h2>');
+    }
+    if (!currentQR) {
+        return res.send('<h2 style="font-family:sans-serif;text-align:center;margin-top:50px;">⏳ الـ QR لسه ما جاهز، حدّث الصفحة بعد ثواني</h2>');
+    }
+    try {
+        const qrImage = await QRCode.toDataURL(currentQR);
+        res.send(`
+            <html dir="rtl">
+            <head><meta charset="UTF-8"><title>امسح QR</title>
+            <meta http-equiv="refresh" content="20">
+            </head>
+            <body style="font-family:sans-serif;text-align:center;padding:30px;background:#111;color:#eee;">
+                <h2>امسح الكود ده من واتساب</h2>
+                <p>واتساب &gt; الأجهزة المرتبطة &gt; ربط جهاز</p>
+                <img src="${qrImage}" style="width:300px;height:300px;background:#fff;padding:10px;border-radius:8px;" />
+                <p style="color:#888;">الصفحة بتتحدث تلقائياً كل 20 ثانية</p>
+            </body>
+            </html>
+        `);
+    } catch (err) {
+        res.status(500).send('خطأ في توليد الصورة');
+    }
+});
+
+app.listen(PORT, () => {
+    console.log(`🌐 Web server running on port ${PORT}`);
+});
 
 // ============================================================
 // 🧠 سجل المحادثات
@@ -162,12 +219,14 @@ async function startBot() {
 
         if (qr) {
             reconnectAttempts = 0;
-            console.log('📱 SCAN THIS QR CODE:');
-            qrcode.generate(qr, { small: false });
-            console.log('⏳ Waiting for QR scan...');
+            currentQR = qr;
+            connectionStatus = 'qr_ready';
+            console.log('📱 QR جاهز! افتح الرابط ده على الموبايل: /qr');
+            qrcodeTerminal.generate(qr, { small: false }); // احتياطي، لو شغال محلي
         }
 
         if (connection === 'close') {
+            connectionStatus = 'disconnected';
             const statusCode = lastDisconnect?.error?.output?.statusCode;
             const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
 
@@ -185,6 +244,8 @@ async function startBot() {
             }
         } else if (connection === 'open') {
             reconnectAttempts = 0;
+            currentQR = null;
+            connectionStatus = 'connected';
             console.log(`✅ ${BOT_NAME} is running!`);
         }
     });
@@ -371,123 +432,6 @@ async function startBot() {
             chatHistory.delete(sender);
             console.log(`🧹 History cleared for ${sender}`);
         }
-    });
-
-    sock.ev.on('error', (err) => {
-        console.error('❌ Connection Error:', err.message);
-    });
-}
-
-// ============================================================
-// 🏁 START
-// ============================================================
-
-startBot().catch(err => {
-    console.error('❌ Fatal Error:', err.message);
-    console.log('🔄 Retrying in 10 seconds...');
-    setTimeout(startBot, 10000);
-});
-
-process.on('SIGINT', () => {
-    console.log('\n⏹️ Stopping bot...');
-    process.exit(0);
-});     // 💬 معالجة النصوص
-        // ============================================================
-
-        const messageText = msg.message.conversation || msg.message.extendedTextMessage?.text || '';
-        if (!messageText.trim() || sender.endsWith('@g.us')) return;
-
-        console.log(`📩 Message from ${sender}: ${messageText}`);
-
-        // ============================================================
-        // 🎯 أوامر مخصصة
-        // ============================================================
-
-        if (messageText === '/ping') {
-            await sock.sendMessage(sender, { text: '🏓 Pong! البوت شغال ✅' });
-            return;
-        }
-
-        if (messageText === '/help') {
-            await sock.sendMessage(sender, { text: `
-📋 *الأوامر المتاحة:*
-/ping - اختبار اتصال البوت
-/help - عرض هذه القائمة
-/clear - مسح تاريخ المحادثة
-/info - معلومات عن البوت
-/ضحك - نكتة سودانية
-/port [رقم] - فتح بورت (مثال: /port 8080)
-/youtube [بحث] - بحث في يوتيوب
-
-📎 *تفاعل مع الملفات:*
-- أرسل صورة → يرد عليها
-- أرسل فيديو → يرد عليه
-- أرسل صوت → يرد عليه
-- أرسل ملف → يرد عليه
-            ` });
-            return;
-        }
-
-        if (messageText === '/clear') {
-            chatHistory.delete(sender);
-            await sock.sendMessage(sender, { text: '🧹 تم مسح تاريخ المحادثة!' });
-            return;
-        }
-
-        if (messageText === '/info') {
-            await sock.sendMessage(sender, { text: `
-🤖 *معلومات البوت:*
-👨‍💻 المطور: ALRAFEA
-🧠 النموذج: Groq (llama-3.3-70b-versatile)
-💬 يتذكر المحادثات: نعم
-📅 شغال منذ: ${new Date().toLocaleString()}
-            ` });
-            return;
-        }
-
-        if (messageText === '/ضحك') {
-            const joke = jokes[Math.floor(Math.random() * jokes.length)];
-            await sock.sendMessage(sender, { text: joke });
-            return;
-        }
-
-        if (messageText.startsWith('/port')) {
-            const port = messageText.split(' ')[1] || '8080';
-            await sock.sendMessage(sender, { text: `🔓 جاري فتح البورت ${port}...` });
-            // exec(`bash ~/alrafea_port_opener.sh ${port}`);
-            return;
-        }
-
-        if (messageText.startsWith('/youtube')) {
-            const query = messageText.replace('/youtube', '').trim();
-            if (!query) {
-                await sock.sendMessage(sender, { text: '📝 اكتب: /youtube [اسم الفيديو]' });
-                return;
-            }
-            await sock.sendMessage(sender, { text: `🔍 جاري البحث عن: ${query}` });
-            return;
-        }
-
-        // ============================================================
-        // 🔑 ردود على كلمات مفتاحية (بدون AI)
-        // ============================================================
-
-        const lowerMsg = messageText.toLowerCase();
-        for (const [key, reply] of Object.entries(keywordReplies)) {
-            if (lowerMsg.includes(key)) {
-                await sock.sendMessage(sender, { text: reply });
-                return;
-            }
-        }
-
-        // ============================================================
-        // 🤖 الرد بالذكاء الاصطناعي
-        // ============================================================
-
-        await sock.sendPresenceUpdate('composing', sender);
-        const reply = await getAIResponse(sender, messageText);
-        await sock.sendMessage(sender, { text: reply });
-        console.log(`✅ Replied to ${sender}`);
     });
 
     sock.ev.on('error', (err) => {
