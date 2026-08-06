@@ -1,5 +1,5 @@
 const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, downloadContentFromMessage } = require('@whiskeysockets/baileys');
-const qrcodeTerminal = require('qrcode-terminal');
+const qrcode = require('qrcode-terminal');
 const QRCode = require('qrcode');
 const express = require('express');
 const pino = require('pino');
@@ -222,7 +222,7 @@ async function startBot() {
             currentQR = qr;
             connectionStatus = 'qr_ready';
             console.log('📱 QR جاهز! افتح الرابط ده على الموبايل: /qr');
-            qrcodeTerminal.generate(qr, { small: false }); // احتياطي، لو شغال محلي
+            qrcode.generate(qr, { small: true }); // احتياطي، لو شغال محلي
         }
 
         if (connection === 'close') {
@@ -358,15 +358,15 @@ async function startBot() {
 
         if (messageText === '/help') {
             await sock.sendMessage(sender, { text: `
-📋 *الأوامر المتاحة:*
-/ping - اختبار اتصال البوت
-/help - عرض هذه القائمة
-/clear - مسح تاريخ المحادثة
-/info - معلومات عن البوت
-/ضحك - نكتة سودانية
-
-🎙️ *ميزة الصوت:*
-أرسل رسالة صوتية وسيحولها البوت إلى نص ويرد عليها بالذكاء الاصطناعي.
+ 📋 *الأوامر المتاحة:*
+ /ping - اختبار اتصال البوت
+ /help - عرض هذه القائمة
+ /clear - مسح تاريخ المحادثة
+ /info - معلومات عن البوت
+ /ضحك - نكتة سودانية
+ 
+ 🎙️ *ميزة الصوت:*
+ أرسل رسالة صوتية وسيحولها البوت إلى نص ويرد عليها بالذكاء الاصطناعي.
             ` });
             return;
         }
@@ -379,11 +379,11 @@ async function startBot() {
 
         if (messageText === '/info') {
             await sock.sendMessage(sender, { text: `
-🤖 *معلومات البوت:*
-👨‍💻 المطور: ALRAFEA
-🧠 النموذج: Groq (llama-3.3-70b-versatile)
-💬 يتذكر المحادثات: نعم
-🎙️ يدعم الصوتيات: نعم
+ 🤖 *معلومات البوت:*
+ 👨‍💻 المطور: ALRAFEA
+ 🧠 النموذج: Groq (llama-3.3-70b-versatile)
+ 💬 يتذكر المحادثات: نعم
+ 🎙️ يدعم الصوتيات: نعم
             ` });
             return;
         }
