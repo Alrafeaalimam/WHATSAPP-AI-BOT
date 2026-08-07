@@ -13,7 +13,7 @@ const path = require('path');
 // ============================================================
 
 const GROQ_API_KEY = process.env.GROQ_API_KEY || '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';
-const BOT_NAME = process.env.BOT_NAME || 'الزول البلقاني';
+const BOT_NAME = process.env.BOT_NAME || ' الزول البلقاني بساعدو';
 const MAX_HISTORY = 10;
 const PRIVACY_MODE = true;
 const PORT = process.env.PORT || 3000;
